@@ -86,7 +86,7 @@ class Toon:
     UPPER, FORE = 0.27, 0.25
 
     def __init__(self, name="toon", col=None):
-        c = dict(skin=(0.93, 0.86, 0.78), coat=(0.40, 0.36, 0.17), coatD=(0.30, 0.27, 0.12), trousers=(0.36, 0.32, 0.15),
+        c = dict(skin=(0.866, 0.694, 0.539), coat=(0.40, 0.36, 0.17), coatD=(0.30, 0.27, 0.12), trousers=(0.36, 0.32, 0.15),
                  shoes=(0.12, 0.08, 0.05), cap=(0.38, 0.34, 0.16), visor=(0.10, 0.07, 0.04), hair=(0.12, 0.08, 0.05), button=(0.2, 0.17, 0.08))
         c.update(col or {}); self.c = c
         M = {k: _mat(f"{name}_{k}", v) for k, v in c.items()}
@@ -94,16 +94,20 @@ class Toon:
         self.root = _empty(name, None)
         self.hips = _empty(name + "_hips", self.root, (0, 0, self.HIP))
         self.torso = _empty(name + "_torso", self.hips, (0, 0, 0))
-        # coat: a flared tube from the shoulders to above the knee, buttons down the front (+X is forward)
-        _obj(name + "_coat", lambda: bpy.ops.mesh.primitive_cone_add(vertices=24, radius1=0.215, radius2=0.165, depth=0.66), M["coat"], self.torso,
-             loc=(0, 0, 0.12), scale=(0.82, 1.0, 1.0), ink=0.023)
+        # coat: the body of the coat (waist to shoulders) moves with the chest; below the belt hangs a skirt of real cloth
+        # (simulated: pinned at the belt, it swings with the steps, drapes over the thighs when he sits and never passes through the legs)
+        _obj(name + "_coat", lambda: bpy.ops.mesh.primitive_cone_add(vertices=24, radius1=0.19, radius2=0.165, depth=0.46), M["coat"], self.torso,
+             loc=(0, 0, 0.22), scale=(0.82, 1.0, 1.0), ink=0.023)
         _obj(name + "_shoulders", _sph(0.165, 24, 12), M["coat"], self.torso, loc=(0, 0, 0.43), scale=(0.82, 1.0, 0.42), ink=0.023)
         for k in range(3):
-            _obj(f"{name}_btn{k}", _sph(0.014, 10, 6), M["button"], self.torso, loc=(0.168 - 0.008 * k, 0, 0.33 - 0.13 * k), ink=0.0)
-        _obj(name + "_belt", _cyl(0.188, 0.035, 24), M["coatD"], self.torso, loc=(0, 0, 0.02), scale=(0.82, 1.0, 1.0), ink=0.011)
-        # neck and head
+            zb = 0.36 - 0.12 * k; rb = (0.19 + (0.165 - 0.19) * (zb - (-0.01)) / 0.46) * 0.82
+            _obj(f"{name}_btn{k}", _sph(0.014, 10, 6), M["button"], self.torso, loc=(rb + 0.004, 0, zb), ink=0.0)
+        _obj(name + "_belt", _cyl(0.19, 0.04, 24), M["coatD"], self.torso, loc=(0, 0, 0.0), scale=(0.84, 1.02, 1.0), ink=0.011)
+        self.skirt = self._skirt(name, M["coat"])
+        # neck: one slim neck in the face's own skin colour, rising from a collar into the drawn head (no second neck drawn)
         self.neck = _empty(name + "_neck", self.torso, (0, 0, 0.47))
-        _obj(name + "_neckm", _cyl(0.045, 0.1), M["skin"], self.neck, loc=(0, 0, 0.04), ink=0.015)
+        _obj(name + "_neckm", _cyl(0.034, 0.12), M["skin"], self.neck, loc=(0, 0, 0.05), ink=0.009)
+        _obj(name + "_collar", _cyl(0.07, 0.045, 24), M["coat"], self.torso, loc=(0, 0, 0.475), scale=(0.9, 1.0, 1.0), ink=0.012)
         self.head = _empty(name + "_head", self.neck, (0, 0, 0.29))
         HR = 0.245; self.HR = HR
         _obj(name + "_skull", _sph(HR, 40, 20), M["skin"], self.head, ink=0.030)
@@ -155,6 +159,53 @@ class Toon:
             _obj(f"{name}_handm{side}", _sph(0.05, 16, 8), M["skin"], hd, loc=(0, 0, -0.03), ink=0.021)
             self.arm[side] = (sh, el, hd)
         self.all = [o for o in bpy.data.objects if o.name.startswith(name)]
+
+    def _skirt(self, name, mat, rings=9, seg=24, top=0.03, hem=-0.25, r0=0.2, r1=0.25):
+        """the coat's skirt: a cloth tube from the belt down to the hem, pinned at the belt (top two rings)"""
+        me = bpy.data.meshes.new(name + "_skirt"); bm = bmesh.new(); vs = []
+        for i in range(rings):
+            u = i / (rings - 1); z = top + (hem - top) * u; r = r0 + (r1 - r0) * u
+            vs.append([bm.verts.new((r * 0.86 * math.cos(2 * math.pi * j / seg), r * math.sin(2 * math.pi * j / seg), z)) for j in range(seg)])
+        for i in range(rings - 1):
+            for j in range(seg):
+                bm.faces.new((vs[i][j], vs[i][(j + 1) % seg], vs[i + 1][(j + 1) % seg], vs[i + 1][j]))
+        bm.normal_update(); bm.to_mesh(me); bm.free()
+        o = bpy.data.objects.new(name + "_skirt", me); bpy.context.scene.collection.objects.link(o)
+        o.data.materials.append(mat)
+        for p in o.data.polygons: p.use_smooth = True
+        o.parent = self.hips
+        vg = o.vertex_groups.new(name="pin")
+        vg.add(list(range(0, seg)), 1.0, "REPLACE"); vg.add(list(range(seg, 2 * seg)), 0.85, "REPLACE")
+        cl = o.modifiers.new("cloth", "CLOTH"); st = cl.settings
+        st.quality = 8; st.mass = 0.12; st.tension_stiffness = 12; st.compression_stiffness = 12; st.shear_stiffness = 6; st.bending_stiffness = 0.6
+        st.air_damping = 1.5; st.vertex_group_mass = "pin"; st.pin_stiffness = 1.0
+        cs = cl.collision_settings; cs.use_collision = True; cs.distance_min = 0.008; cs.use_self_collision = False; cs.collision_quality = 4
+        _outline(o, 0.023)
+        return o
+
+    def collide(self, extra=()):
+        """the legs (and anything given, like a chair seat) push the cloth away. The legs collide through hidden solid
+        capsules (the visible limbs are open tubes with an ink shell, which a cloth solver handles badly); the thigh capsule
+        starts a little below the belt so it never fights the pinned top of the skirt"""
+        prox = []
+        for side, (tj, kj, aj) in self.leg.items():
+            for par, r, ln, top in ((tj, 0.058, self.THIGH - 0.07, -0.07), (kj, 0.05, self.SHIN, 0.0)):
+                bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=r, depth=ln)
+                o = bpy.context.active_object; o.name = f"{self.root.name}_legcol{side}{len(prox)}"; o.parent = par; o.location = (0, 0, top - ln / 2)
+                o.hide_render = True; o.visible_camera = False; o.visible_shadow = False; prox.append(o)
+        for o in prox + list(extra):
+            if not any(m.type == "COLLISION" for m in o.modifiers):
+                o.modifiers.new("collide", "COLLISION"); o.collision.thickness_outer = 0.01; o.collision.cloth_friction = 2.0
+        self.all += prox
+
+    def bake_cloth(self, f0, f1, blend_path):
+        """simulate the cloth once for the whole shot and keep it in the saved file (renders read the baked frames)"""
+        pc = self.skirt.modifiers["cloth"].point_cache; pc.frame_start = f0; pc.frame_end = f1
+        bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+        sc = bpy.context.scene
+        with bpy.context.temp_override(scene=sc, point_cache=pc):
+            bpy.ops.ptcache.bake(bake=True)
+        bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
     @staticmethod
     def _on(r, yaw_deg, pitch_deg):

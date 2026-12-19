@@ -16,11 +16,11 @@ wood = tex_mat("chairwood", "wave", (0.42, 0.27, 0.14), (0.52, 0.35, 0.2), scale
 def place(local, size, name):
     o = box(name, (0, 0, 0), size, wood); m = Matrix.Rotation(YAW, 4, "Z")
     o.location = Vector((*AT, 0)) + m @ Vector(local); o.rotation_euler = (0, 0, YAW); return o
-place((SX, 0, SZ - 0.025), (0.44, 0.44, 0.05), "seat")
+SEAT = place((SX, 0, SZ - 0.025), (0.44, 0.44, 0.05), "seat")
 place((SX - 0.2, 0, SZ + 0.32), (0.04, 0.44, 0.6), "chairback")
 for dx in (-0.19, 0.19):
     for dy in (-0.19, 0.19): place((SX + dx, dy, (SZ - 0.05) / 2), (0.04, 0.04, SZ - 0.05), f"cleg{dx}{dy}")
-T = Toon("sold3d")
+T = Toon("sold3d"); T.collide(extra=[SEAT])
 K = [(0.0, pose("neutral"), 0.3),
      (0.7, pose("neutral", sit=1.0), 1.1),          # sits down
      (2.0, pose("happy", sit=1.0), 0.35),
@@ -47,7 +47,9 @@ FR = range(s.frame_start, s.frame_end + 1)
 if os.environ.get("HEADPASS"):            # pass 1: the head's angle to the camera for every frame, for drawing the 2D heads
     head_angles(T, bpy.context.scene.camera, FR, f"{CJ}/char/heads_E.json"); print("head angles written"); sys.exit(0)
 face_card(T, bpy.context.scene.camera, FR, f"{CJ}/char/frames/head_E")
-sc = bpy.context.scene; sc.frame_set(sc.frame_start)
+sc = bpy.context.scene
+T.bake_cloth(sc.frame_start, sc.frame_end, f"{CJ}/blend/E.blend"); print("cloth baked")
+sc.frame_set(sc.frame_start)
 if stills:
     os.makedirs(f"{CJ}/test/E", exist_ok=True)
     for tt in stills.split(","):
